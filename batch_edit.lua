@@ -3,9 +3,10 @@
 --       and apply edits non-destructively to a new layer, preserving relative positioning.
 
 --region Configuration
-local DIM_OPACITY = 64 -- Opacity for dimmed layers (0-255)
-local STATIC_BATCH_LAYER_NAME = "_BATCH_EDIT"
-local APPLIED_LAYER_PREFIX = "_Applied - " -- Using underscore prefix for safety
+local DIM_OPACITY = 64
+local BATCH_LAYER_PREFIX = "_Editing - "
+local APPLIED_LAYER_PREFIX = "_Applied - "
+--endregion
 --endregion
 
 --region Utility Functions
@@ -16,7 +17,7 @@ local APPLIED_LAYER_PREFIX = "_Applied - " -- Using underscore prefix for safety
 local function hashImage(img)
     if not img then return "nil" end
 
-    local B = nil
+    local B = nil -- Initialize B to nil
     local success, bytesModuleOrError = pcall(require, "bytes")
 
     if success and bytesModuleOrError then
@@ -39,8 +40,7 @@ local function hashImage(img)
       if not success then
         print("Warning: Error requiring 'bytes' module: " .. tostring(bytesModuleOrError) .. ". Using slower image hashing.")
       else
-        -- This warning is expected on older Aseprite versions
-        -- print("Warning: 'bytes' module not found (likely Aseprite version < 1.3). Using slower image hashing.")
+        print("Warning: 'bytes' module not found (likely Aseprite version < 1.3). Using slower image hashing.")
       end
       local pixels = {}
       local header = string.format("%d|%d|%d|", img.width or 0, img.height or 0, img.colorMode or 0)
@@ -63,8 +63,7 @@ end
 local function findLayerByName(sprite, name)
   if not sprite or not name then return nil end
   for _, layer in ipairs(sprite.layers) do
-    -- Check if layer is still valid before accessing name
-    if layer and layer.name == name then
+    if layer.name == name then
       return layer
     end
   end
@@ -88,11 +87,10 @@ local function safeDeleteLayer(sprite, layer)
         sprite:deleteLayer(layer)
         print("Deleted layer: " .. layerName)
     else
-        -- Don't print warning if layer object was valid but just not in the list anymore
-        -- print("Layer already deleted or not found in sprite's current layers: " .. (layer.name or "unknown"))
+        print("Layer already deleted or not found in sprite's current layers: " .. (layer.name or "unknown"))
     end
   elseif layer then
-     print("Layer provided to safeDeleteLayer does not belong to the expected sprite or is invalid.")
+     print("Layer does not belong to the expected sprite or is invalid.")
   end
 end
 
@@ -113,7 +111,7 @@ end
 -- @param layerName The name of the layer to be replaced.
 -- @return boolean True if the user confirms replacement, false otherwise.
 local function confirmReplace(layerName)
-  return confirmDialog("Confirm Replace", string.format("Layer '%s' already exists.\nThis will delete any previous edits on it.\nDo you want to delete it and continue?", layerName))
+  return confirmDialog("Confirm Replace", string.format("Layer '%s' already exists.\nThis will delete any previous edits on it.\nDo you want to delete it and continue?", layerName)) -- Modified text slightly
 end
 --endregion
 
@@ -191,11 +189,10 @@ local function restoreOpacities(sprite, originalOpacities)
                 print("Warning: Invalid opacity value stored for layer " .. layer.name)
             end
         else
-             -- Warning is less useful if the layer was intentionally deleted
-             -- print("Warning: Layer " .. (layer.name or "unknown") .. " not found during opacity restore.")
+             print("Warning: Layer " .. (layer.name or "unknown") .. " not found during opacity restore.")
         end
      else
-         -- print("Warning: Invalid layer object encountered during opacity restore.")
+         print("Warning: Invalid layer object encountered during opacity restore.")
      end
   end
   print(string.format("Attempted to restore opacity for %d layers.", restoredCount))
@@ -238,7 +235,7 @@ local function populateBatchEditLayer(sprite, originalLayer, imageGroups, batchL
     local batchFrameMap = {}
     local batchFrameIndex = 1
     local firstOrigFrameForContext = 1
-    local imagesAdded = 0
+    local imagesAdded = 0 -- Track images actually added
 
     print("Populating Batch Edit Layer: " .. batchLayer.name)
     for hash, groupData in pairs(imageGroups) do
@@ -291,14 +288,14 @@ local function populateBatchEditLayer(sprite, originalLayer, imageGroups, batchL
          app.frame = editFrameNumber
     end
 
-    return batchFrameMap, imagesAdded
+    return batchFrameMap, imagesAdded -- Return the count as well
 end -- End of populateBatchEditLayer
 
 
 --- Applies edits from the Batch Edit Layer to a new Applied Layer.
 -- @param sprite The Sprite.
 -- @param batchLayer The temporary Batch Edit Layer object.
--- @param outputLayerName The desired name for the output layer.
+-- @param outputLayerName The desired name for the output layer. (Now dynamic)
 -- @param imageGroups The original analysis result.
 -- @param batchFrameMap The map linking batch frames to original data.
 -- @return Layer The created outputLayer, or nil if error.
@@ -318,20 +315,24 @@ local function applyBatchEdits(sprite, batchLayer, outputLayerName, imageGroups,
     end
 
     print("Creating Applied Layer...")
-    local outputLayer = sprite:newLayer() -- Create layer first
+    local outputLayer = sprite:newLayer()
+    if outputLayer then
+        outputLayer.name = outputLayerName
+        print("Set applied layer name to: " .. outputLayer.name)
+    end
+
     if not outputLayer then
-        app.alert("Failed to create applied layer object.")
+        app.alert("Failed to create applied layer.")
         return nil
     end
-    outputLayer.name = outputLayerName -- Set name after creation
-    print("Set applied layer name to: " .. outputLayer.name)
 
-
+    -- Position applied layer above the original layer if possible
     local originalLayerName = string.gsub(outputLayerName, APPLIED_LAYER_PREFIX, "")
     local originalLayer = findLayerByName(sprite, originalLayerName)
     if originalLayer then
        outputLayer.stackIndex = originalLayer.stackIndex + 1
     else
+       -- Fallback: Place above where the batch layer is/was, or top
        local currentBatchLayer = findLayerByName(sprite, batchLayer.name)
        if currentBatchLayer then
             outputLayer.stackIndex = currentBatchLayer.stackIndex + 1
@@ -357,60 +358,57 @@ local function applyBatchEdits(sprite, batchLayer, outputLayerName, imageGroups,
     end
     print(string.format("Processing %d frames from batch layer '%s'.", maxBatchFrame, batchLayer.name))
 
-    -- Start transaction for applying edits (makes undo faster)
-    app.transaction(function()
-        for batchFrameIndex = 1, maxBatchFrame do
-            local mapping = batchFrameMap[batchFrameIndex]
-            local editedCel = batchLayer:cel(batchFrameIndex)
+    for batchFrameIndex = 1, maxBatchFrame do
+        local mapping = batchFrameMap[batchFrameIndex]
+        local editedCel = batchLayer:cel(batchFrameIndex)
 
-            if mapping and editedCel and editedCel.image then
-                local editedImage = editedCel.image
-                local finalBatchPos = editedCel.position
-                local initialBatchPos = mapping.initialPos
-                local originalHash = mapping.hash
+        if mapping and editedCel and editedCel.image then
+            local editedImage = editedCel.image
+            local finalBatchPos = editedCel.position
+            local initialBatchPos = mapping.initialPos
+            local originalHash = mapping.hash
 
-                if not initialBatchPos or type(initialBatchPos.x) ~= "number" or type(initialBatchPos.y) ~= "number" then
-                    print(string.format("Warning: Invalid initial position data for batch frame %d. Skipping.", batchFrameIndex))
-                    goto continue_loop_apply -- Use different label
-                end
-                if not finalBatchPos or type(finalBatchPos.x) ~= "number" or type(finalBatchPos.y) ~= "number" then
-                    print(string.format("Warning: Invalid final position data for edited cel on batch frame %d. Skipping.", batchFrameIndex))
-                    goto continue_loop_apply
-                end
+            if not initialBatchPos or type(initialBatchPos.x) ~= "number" or type(initialBatchPos.y) ~= "number" then
+                print(string.format("Warning: Invalid initial position data for batch frame %d. Skipping.", batchFrameIndex))
+                goto continue_loop
+            end
+            if not finalBatchPos or type(finalBatchPos.x) ~= "number" or type(finalBatchPos.y) ~= "number" then
+                print(string.format("Warning: Invalid final position data for edited cel on batch frame %d. Skipping.", batchFrameIndex))
+                goto continue_loop
+            end
 
-                local deltaX = finalBatchPos.x - initialBatchPos.x
-                local deltaY = finalBatchPos.y - initialBatchPos.y
+            local deltaX = finalBatchPos.x - initialBatchPos.x
+            local deltaY = finalBatchPos.y - initialBatchPos.y
 
-                local groupData = imageGroups[originalHash]
-                if groupData and groupData.occurrences then
-                    editsAppliedCount = editsAppliedCount + 1
+            local groupData = imageGroups[originalHash]
+            if groupData and groupData.occurrences then
+                editsAppliedCount = editsAppliedCount + 1
 
-                    for _, occ in ipairs(groupData.occurrences) do
-                        local originalPos = occ.position
-                        if originalPos and type(originalPos.x) == "number" and type(originalPos.y) == "number" then
-                            local newPosX = originalPos.x + deltaX
-                            local newPosY = originalPos.y + deltaY
-                            local newPosition = { x = newPosX, y = newPosY }
+                for _, occ in ipairs(groupData.occurrences) do
+                    local originalPos = occ.position
+                    if originalPos and type(originalPos.x) == "number" and type(originalPos.y) == "number" then
+                        local newPosX = originalPos.x + deltaX
+                        local newPosY = originalPos.y + deltaY
+                        local newPosition = { x = newPosX, y = newPosY }
 
-                            local newCel = sprite:newCel(outputLayer, occ.frame, editedImage, newPosition)
-                            if newCel then
-                               celsCreatedCount = celsCreatedCount + 1
-                            else
-                               print(string.format("Warning: Failed to create output cel at frame %d for hash ...%s", occ.frame, string.sub(originalHash,-6)))
-                            end
+                        local newCel = sprite:newCel(outputLayer, occ.frame, editedImage, newPosition)
+                        if newCel then
+                           celsCreatedCount = celsCreatedCount + 1
                         else
-                            print(string.format("Warning: Invalid original occurrence position at frame %d for hash ...%s", occ.frame, string.sub(originalHash, -6)))
+                           print(string.format("Warning: Failed to create output cel at frame %d for hash ...%s", occ.frame, string.sub(originalHash,-6)))
                         end
+                    else
+                        print(string.format("Warning: Invalid original occurrence position at frame %d for hash ...%s", occ.frame, string.sub(originalHash, -6)))
                     end
-                else
-                    print(string.format("Warning: Could not find original image group data for batch frame %d (Hash: ...%s)", batchFrameIndex, string.sub(originalHash,-6)))
                 end
             else
-               print(string.format("Warning: Skipping batch frame %d. Missing mapping or edited cel/image.", batchFrameIndex))
+                print(string.format("Warning: Could not find original image group data for batch frame %d (Hash: ...%s)", batchFrameIndex, string.sub(originalHash,-6)))
             end
-            ::continue_loop_apply:: -- Unique label for this loop
+        else
+           print(string.format("Warning: Skipping batch frame %d. Missing mapping or edited cel/image.", batchFrameIndex))
         end
-    end) -- End transaction
+        ::continue_loop::
+    end
 
     print(string.format("Applied edits for %d unique images, creating %d cels on '%s'.", editsAppliedCount, celsCreatedCount, outputLayerName))
     outputLayer.isVisible = true
@@ -449,9 +447,11 @@ local state = {
     isDimmed = false
 }
 
-local BATCH_LAYER_NAME = STATIC_BATCH_LAYER_NAME
+-- Use static name for batch layer, dynamic for applied layer
+local BATCH_LAYER_NAME = BATCH_LAYER_PREFIX .. state.originalLayer.name
 local APPLIED_LAYER_NAME = APPLIED_LAYER_PREFIX .. state.originalLayer.name
 
+-- Check initial existence
 state.batchLayer = findLayerByName(state.sprite, BATCH_LAYER_NAME)
 state.outputLayer = findLayerByName(state.sprite, APPLIED_LAYER_NAME)
 
@@ -470,7 +470,7 @@ dlg:separator()
 -- Prepare Button
 dlg:button{
     id="prepareBtn",
-    text="Prepare Batch Edit Layer (" .. BATCH_LAYER_NAME .. ")",
+    text="Prepare Batch Edit Layer",
     onclick=function()
         local origLayerValid = false
         for _, l in ipairs(state.sprite.layers) do if l == state.originalLayer then origLayerValid = true break end end
@@ -500,7 +500,7 @@ dlg:button{
                 dlg:modify{id="statusLabel", text=string.format("Found %d unique images. Preparing '%s'...", count, BATCH_LAYER_NAME)}
                 app.refresh()
 
-                -- Create the layer HERE using the working pattern
+                -- Create the layer HERE
                 local existingLayer = findLayerByName(state.sprite, BATCH_LAYER_NAME)
                 local batchLyr = nil
 
@@ -518,24 +518,23 @@ dlg:button{
                 end
 
                 print("Timer Ontick: Creating layer...")
-                batchLyr = state.sprite:newLayer() -- Create without name
+                batchLyr = state.sprite:newLayer()
                 if batchLyr then
-                    batchLyr.name = BATCH_LAYER_NAME -- Set name AFTER
+                    batchLyr.name = BATCH_LAYER_NAME
                     print("Set layer name to: " .. batchLyr.name)
-                else
-                    app.alert("Failed to create batch layer object!")
+                end
+
+                if not batchLyr then
+                    app.alert("Failed to create batch layer '".. BATCH_LAYER_NAME .."'!")
                     dlg:modify{id="statusLabel", text="Failed to create batch layer."}
                     return
                 end
-
-                print("Timer Ontick: Created layer named: " .. batchLyr.name)
+                 print("Timer Ontick: Created layer named: " .. batchLyr.name)
                  -- Position layer
                  if state.originalLayer and state.originalLayer.sprite == state.sprite then
                      local foundOriginal = false
                      for _, l in ipairs(state.sprite.layers) do if l == state.originalLayer then foundOriginal = true break end end
-                     -- Place above original layer if found, otherwise place at top
-                     if foundOriginal then batchLyr.stackIndex = state.originalLayer.stackIndex + 1
-                     else batchLyr.stackIndex = #state.sprite.layers end
+                     if foundOriginal then batchLyr.stackIndex = state.originalLayer.stackIndex + 1 end
                  else
                     batchLyr.stackIndex = #state.sprite.layers
                  end
@@ -578,9 +577,10 @@ dlg:button{
     text="Apply Batch Edits",
     enabled=(state.batchLayer ~= nil),
     onclick=function()
-        local currentBatchLayer = findLayerByName(state.sprite, BATCH_LAYER_NAME)
+        local currentBatchLayerName = BATCH_LAYER_PREFIX .. state.originalLayer.name
+        local currentBatchLayer = findLayerByName(state.sprite, currentBatchLayerName)
         if not currentBatchLayer then
-             app.alert("Batch layer '".. BATCH_LAYER_NAME .."' not found or invalid. Please Prepare first.")
+             app.alert("Batch layer '".. currentBatchLayerName .."' not found or invalid. Please Prepare first.")
              state.batchLayer = nil
              dlg:modify{id="applyBtn", enabled=false}
              dlg:modify{id="deleteBatchBtn", enabled=false}
@@ -596,6 +596,7 @@ dlg:button{
              return
         end
 
+        -- Regenerate applied layer name in case original layer name changed (unlikely but safer)
         local currentAppliedLayerName = APPLIED_LAYER_PREFIX .. state.originalLayer.name
 
         dlg:modify{id="statusLabel", text="Applying edits..."}
@@ -614,6 +615,7 @@ dlg:button{
                     dlg:modify{id="dimBtn", text="Dim Other Layers"}
                 end
 
+                -- Pass the dynamic applied layer name
                 local outputLyr = applyBatchEdits(state.sprite, state.batchLayer, currentAppliedLayerName, state.imageGroups, state.batchFrameMap)
 
                 if outputLyr then
@@ -676,12 +678,13 @@ dlg:button{
 -- Delete Batch Button
 dlg:button{
     id="deleteBatchBtn",
-    text="Delete Batch Layer (".. BATCH_LAYER_NAME ..")",
+    text="Delete Editing Layer",
     enabled=(state.batchLayer ~= nil),
     onclick=function()
-        local layerToDelete = findLayerByName(state.sprite, BATCH_LAYER_NAME)
+        local currentBatchLayerName = BATCH_LAYER_PREFIX .. state.originalLayer.name
+        local layerToDelete = findLayerByName(state.sprite, currentBatchLayerName)
         if layerToDelete then
-            if confirmDialog("Confirm Delete", string.format("Delete the layer '%s'?\nAny unsaved edits on it will be lost.", BATCH_LAYER_NAME)) then
+            if confirmDialog("Confirm Delete", string.format("Delete the layer '%s'?\nAny unsaved edits on it will be lost.", currentBatchLayerName)) then
                 safeDeleteLayer(state.sprite, layerToDelete)
                 state.batchLayer = nil
                 state.batchFrameMap = {}
@@ -692,7 +695,7 @@ dlg:button{
                 app.refresh()
             end
         else
-            app.alert("Batch layer '" .. BATCH_LAYER_NAME .. "' not found.")
+            app.alert("Batch layer '" .. currentBatchLayerName .. "' not found.")
             state.batchLayer = nil
             dlg:modify{id="deleteBatchBtn", enabled=false}
             dlg:modify{id="applyBtn", enabled=false}
@@ -704,9 +707,10 @@ dlg:button{
 -- Delete Applied Button
 dlg:button{
     id="deleteAppliedBtn",
-    text="Delete Applied Layer",
+    text="Delete Applied Layer", -- Name shown in status/confirmation
     enabled=(state.outputLayer ~= nil),
     onclick=function()
+       -- Regenerate name in case original was renamed
        local currentAppliedName = APPLIED_LAYER_PREFIX .. state.originalLayer.name
        local layerToDelete = findLayerByName(state.sprite, currentAppliedName)
         if layerToDelete then
@@ -742,6 +746,7 @@ dlg:button{
         dlg:close()
     end
 }
+
 
 -- Show Dialog
 print("Showing Unique Cel Batch Editor dialog for layer: " .. state.originalLayer.name)
