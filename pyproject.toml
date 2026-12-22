@@ -1,0 +1,13 @@
+[project]
+name = "pixel-art-skin-assistant"
+version = "0.1.0"
+description = "Non-generative source-analysis MVP for Aseprite pixel-art skins"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+skin-assistant = "skin_assistant.cli:main"
+
+[tool.pyright]
+pythonVersion = "3.10"
+
