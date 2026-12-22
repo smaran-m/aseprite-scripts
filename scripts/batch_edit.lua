@@ -1,23 +1,11 @@
--- Unique Cel Batch Editor for Aseprite
--- Goal: Identify unique drawings on a layer, allow batch editing on a temporary layer,
---       and apply edits non-destructively to a new layer, preserving relative positioning.
-
---region Configuration
 local DIM_OPACITY = 64
 local BATCH_LAYER_PREFIX = "_Editing - "
 local APPLIED_LAYER_PREFIX = "_Applied - "
---endregion
---endregion
 
---region Utility Functions
-
---- Calculates a string hash based on image dimensions, color mode, and pixel data.
--- @param img The Aseprite Image object.
--- @return string A hash string representing the image content, or "nil" if img is nil.
 local function hashImage(img)
     if not img then return "nil" end
 
-    local B = nil -- Initialize B to nil
+    local B = nil
     local success, bytesModuleOrError = pcall(require, "bytes")
 
     if success and bytesModuleOrError then
@@ -55,11 +43,6 @@ local function hashImage(img)
     end
 end
 
-
---- Finds a layer within a sprite by its exact name.
--- @param sprite The Aseprite Sprite object.
--- @param name The exact name of the layer to find.
--- @return Layer The found layer object, or nil if not found.
 local function findLayerByName(sprite, name)
   if not sprite or not name then return nil end
   for _, layer in ipairs(sprite.layers) do
@@ -70,9 +53,6 @@ local function findLayerByName(sprite, name)
   return nil
 end
 
---- Safely deletes a layer from a sprite if it exists.
--- @param sprite The Aseprite Sprite object.
--- @param layer The Layer object to delete, or nil.
 local function safeDeleteLayer(sprite, layer)
   if sprite and layer and layer.sprite == sprite then
     local found = false
@@ -94,10 +74,6 @@ local function safeDeleteLayer(sprite, layer)
   end
 end
 
---- Shows a confirmation dialog to the user.
--- @param title The title of the dialog.
--- @param text The message to display.
--- @return boolean True if the user clicked "Yes", false otherwise.
 local function confirmDialog(title, text)
     local confirmDlg = Dialog(title)
     confirmDlg:label{ text = text }
@@ -107,20 +83,10 @@ local function confirmDialog(title, text)
     return confirmDlg.data.yes ~= nil
 end
 
---- Shows a simple confirmation for replacing a layer.
--- @param layerName The name of the layer to be replaced.
--- @return boolean True if the user confirms replacement, false otherwise.
 local function confirmReplace(layerName)
-  return confirmDialog("Confirm Replace", string.format("Layer '%s' already exists.\nThis will delete any previous edits on it.\nDo you want to delete it and continue?", layerName)) -- Modified text slightly
+  return confirmDialog("Confirm Replace", string.format("Layer '%s' already exists.\nThis will delete any previous edits on it.\nDo you want to delete it and continue?", layerName))
 end
---endregion
 
---region Core Logic Functions
-
---- Analyzes the selected layer to find unique images and their occurrences.
--- @param sprite The Aseprite Sprite object.
--- @param layer The target Layer object.
--- @return table The imageGroups map, or nil if error. table The count of unique images.
 local function analyzeLayer(sprite, layer)
   if not sprite or not layer then return nil, 0 end
 
@@ -155,10 +121,6 @@ local function analyzeLayer(sprite, layer)
   return imageGroups, uniqueCount
 end
 
---- Stores the current opacity of visible layers.
--- @param sprite The Aseprite Sprite object.
--- @param excludeLayer Optional: A Layer object to exclude from dimming/storing.
--- @return table A map where keys are Layer objects and values are their original opacities.
 local function storeOpacities(sprite, excludeLayer)
   local originalOpacities = {}
   if not sprite then return originalOpacities end
@@ -170,9 +132,6 @@ local function storeOpacities(sprite, excludeLayer)
   return originalOpacities
 end
 
---- Restores layer opacities from a stored map.
--- @param sprite The Aseprite Sprite object.
--- @param originalOpacities The map returned by storeOpacities.
 local function restoreOpacities(sprite, originalOpacities)
   if not sprite or not originalOpacities then return end
   print("Restoring opacities...")
@@ -198,10 +157,6 @@ local function restoreOpacities(sprite, originalOpacities)
   print(string.format("Attempted to restore opacity for %d layers.", restoredCount))
 end
 
---- Dims layers based on a stored opacity map.
--- @param sprite The Aseprite Sprite object.
--- @param originalOpacities The map returned by storeOpacities.
--- @param dimLevel The opacity level to set dimmed layers to (0-255).
 local function dimLayers(sprite, originalOpacities, dimLevel)
     if not sprite or not originalOpacities then return end
     print("Dimming layers...")
@@ -219,13 +174,6 @@ local function dimLayers(sprite, originalOpacities, dimLevel)
     print(string.format("Dimmed %d layers.", dimmedCount))
 end
 
-
---- Populates the provided Batch Edit Layer.
--- @param sprite The Sprite.
--- @param originalLayer The original target layer.
--- @param imageGroups The result from analyzeLayer.
--- @param batchLayer The Layer object to populate.
--- @return table batchFrameMap or nil, number imagesAdded
 local function populateBatchEditLayer(sprite, originalLayer, imageGroups, batchLayer)
     if not batchLayer then
         print("Error: populateBatchEditLayer called with nil batchLayer")
@@ -235,7 +183,7 @@ local function populateBatchEditLayer(sprite, originalLayer, imageGroups, batchL
     local batchFrameMap = {}
     local batchFrameIndex = 1
     local firstOrigFrameForContext = 1
-    local imagesAdded = 0 -- Track images actually added
+    local imagesAdded = 0
 
     print("Populating Batch Edit Layer: " .. batchLayer.name)
     for hash, groupData in pairs(imageGroups) do
@@ -288,17 +236,9 @@ local function populateBatchEditLayer(sprite, originalLayer, imageGroups, batchL
          app.frame = editFrameNumber
     end
 
-    return batchFrameMap, imagesAdded -- Return the count as well
-end -- End of populateBatchEditLayer
+    return batchFrameMap, imagesAdded
+end
 
-
---- Applies edits from the Batch Edit Layer to a new Applied Layer.
--- @param sprite The Sprite.
--- @param batchLayer The temporary Batch Edit Layer object.
--- @param outputLayerName The desired name for the output layer. (Now dynamic)
--- @param imageGroups The original analysis result.
--- @param batchFrameMap The map linking batch frames to original data.
--- @return Layer The created outputLayer, or nil if error.
 local function applyBatchEdits(sprite, batchLayer, outputLayerName, imageGroups, batchFrameMap)
     if not sprite or not batchLayer or batchLayer.sprite ~= sprite or not imageGroups or not batchFrameMap then
         app.alert("Cannot apply edits: Missing required data or invalid batch layer.")
@@ -326,13 +266,11 @@ local function applyBatchEdits(sprite, batchLayer, outputLayerName, imageGroups,
         return nil
     end
 
-    -- Position applied layer above the original layer if possible
     local originalLayerName = string.gsub(outputLayerName, APPLIED_LAYER_PREFIX, "")
     local originalLayer = findLayerByName(sprite, originalLayerName)
     if originalLayer then
        outputLayer.stackIndex = originalLayer.stackIndex + 1
     else
-       -- Fallback: Place above where the batch layer is/was, or top
        local currentBatchLayer = findLayerByName(sprite, batchLayer.name)
        if currentBatchLayer then
             outputLayer.stackIndex = currentBatchLayer.stackIndex + 1
@@ -416,10 +354,6 @@ local function applyBatchEdits(sprite, batchLayer, outputLayerName, imageGroups,
     return outputLayer
 end
 
---endregion
-
---region Main Execution Block
-
 local spr = app.sprite
 if not spr then app.alert("No sprite open."); return end
 
@@ -447,15 +381,12 @@ local state = {
     isDimmed = false
 }
 
--- Use static name for batch layer, dynamic for applied layer
 local BATCH_LAYER_NAME = BATCH_LAYER_PREFIX .. state.originalLayer.name
 local APPLIED_LAYER_NAME = APPLIED_LAYER_PREFIX .. state.originalLayer.name
 
--- Check initial existence
 state.batchLayer = findLayerByName(state.sprite, BATCH_LAYER_NAME)
 state.outputLayer = findLayerByName(state.sprite, APPLIED_LAYER_NAME)
 
---region Dialog Definition
 local dlg = Dialog("Unique Cel Batch Editor")
 
 dlg:label{ label="Target Layer:", text=state.originalLayer.name }
@@ -467,7 +398,6 @@ dlg:label{
 }
 dlg:separator()
 
--- Prepare Button
 dlg:button{
     id="prepareBtn",
     text="Prepare Batch Edit Layer",
@@ -500,7 +430,6 @@ dlg:button{
                 dlg:modify{id="statusLabel", text=string.format("Found %d unique images. Preparing '%s'...", count, BATCH_LAYER_NAME)}
                 app.refresh()
 
-                -- Create the layer HERE
                 local existingLayer = findLayerByName(state.sprite, BATCH_LAYER_NAME)
                 local batchLyr = nil
 
@@ -530,7 +459,6 @@ dlg:button{
                     return
                 end
                  print("Timer Ontick: Created layer named: " .. batchLyr.name)
-                 -- Position layer
                  if state.originalLayer and state.originalLayer.sprite == state.sprite then
                      local foundOriginal = false
                      for _, l in ipairs(state.sprite.layers) do if l == state.originalLayer then foundOriginal = true break end end
@@ -541,7 +469,6 @@ dlg:button{
 
                 state.originalOpacities = storeOpacities(state.sprite, batchLyr)
 
-                -- Populate the created layer
                 local batchMap, imagesAdded = populateBatchEditLayer(state.sprite, state.originalLayer, state.imageGroups, batchLyr)
 
                 if batchMap and batchLyr then
@@ -571,7 +498,6 @@ dlg:button{
     end
 }
 
--- Apply Button
 dlg:button{
     id="applyBtn",
     text="Apply Batch Edits",
@@ -596,7 +522,6 @@ dlg:button{
              return
         end
 
-        -- Regenerate applied layer name in case original layer name changed (unlikely but safer)
         local currentAppliedLayerName = APPLIED_LAYER_PREFIX .. state.originalLayer.name
 
         dlg:modify{id="statusLabel", text="Applying edits..."}
@@ -615,7 +540,6 @@ dlg:button{
                     dlg:modify{id="dimBtn", text="Dim Other Layers"}
                 end
 
-                -- Pass the dynamic applied layer name
                 local outputLyr = applyBatchEdits(state.sprite, state.batchLayer, currentAppliedLayerName, state.imageGroups, state.batchFrameMap)
 
                 if outputLyr then
@@ -644,7 +568,6 @@ dlg:button{
 
 dlg:separator()
 
--- Dim Button
 dlg:button{
     id="dimBtn",
     text= (state.isDimmed and "Restore Opacities" or "Dim Other Layers"),
@@ -675,7 +598,6 @@ dlg:button{
     end
 }
 
--- Delete Batch Button
 dlg:button{
     id="deleteBatchBtn",
     text="Delete Editing Layer",
@@ -704,13 +626,11 @@ dlg:button{
     end
 }
 
--- Delete Applied Button
 dlg:button{
     id="deleteAppliedBtn",
-    text="Delete Applied Layer", -- Name shown in status/confirmation
+    text="Delete Applied Layer",
     enabled=(state.outputLayer ~= nil),
     onclick=function()
-       -- Regenerate name in case original was renamed
        local currentAppliedName = APPLIED_LAYER_PREFIX .. state.originalLayer.name
        local layerToDelete = findLayerByName(state.sprite, currentAppliedName)
         if layerToDelete then
@@ -747,9 +667,5 @@ dlg:button{
     end
 }
 
-
--- Show Dialog
 print("Showing Unique Cel Batch Editor dialog for layer: " .. state.originalLayer.name)
 dlg:show{ wait = false }
-
---endregion

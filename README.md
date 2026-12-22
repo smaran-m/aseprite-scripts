@@ -1,57 +1,48 @@
-# Aseprite Scripts Collection
+# Aseprite Scripts
 
-A collection of utility scripts for [Aseprite](https://www.aseprite.org/) that enhance animation workflow.
+Lua scripts for [Aseprite](https://www.aseprite.org/) animation work.
 
-## Unique Cel Batch Editor
+| Script | What it does |
+|---|---|
+| [`batch_edit.lua`](scripts/batch_edit.lua) | Edit every unique drawing on a layer at once, across the whole animation |
+| [`layer_pattern_applier.lua`](scripts/layer_pattern_applier.lua) | Replace one colour on a layer with a repeating pattern, on every frame |
+| [`move_color_to_other_layer.lua`](scripts/move_color_to_other_layer.lua) | Move every pixel of one colour from one layer to another, on every frame |
 
-Because anchors and joints for pixel art is too much work. Edit multiple identical drawings across an animation at once, while maintaining their relative positions.
+## Install
 
-### Before/After:
+1. Download the script from [`scripts/`](scripts/).
+2. In Aseprite: **File > Scripts > Open Scripts Folder**, and copy it in.
+3. **File > Scripts > Rescan Scripts Folder**, then run it from **File > Scripts**.
 
-![Before batch editing](batchedit-demo-1.gif)
-![After batch editing](batchedit-demo-2.gif)
+## Batch edit
 
-242 frame animation, 33 frames edited.
+Finds each unique drawing on a layer, including copies that were moved, and lays them out for editing. Your edits are then written back to every frame where that drawing appears, at its original position.
 
-### Purpose
+![Before batch editing](docs/images/batch-edit-before.gif)
+![After batch editing](docs/images/batch-edit-after.gif)
 
-This script identifies unique drawings (cels) in an animation layer, allowing you to edit them all at once. Perfect for:
+*242-frame animation, 33 frames edited.*
 
-- Fixing mistakes that appear in multiple frames
-- Adjusting details across an entire animation
-- Adding elements to repeated drawings
-- Fine-tuning character details consistently
+1. Select a layer and run the script.
+2. **Prepare Batch Edit Layer** creates `_Editing - <layer>` with one copy of each unique drawing.
+3. Edit those drawings. **Dim Other Layers** helps focus.
+4. **Apply Batch Edits** writes the result to `_Applied - <layer>`.
 
-### Features
+The original layer is never changed. The `_` prefix keeps the helper layers out of exporters such as AsepriteWizard.
 
-- Automatically detects unique drawings, even if they appear in multiple frames and are shifted
-- Creates separate editing and output layers, preserving your original artwork
-- Relative position of every cel are saved, so you can shift everything equally by a given amount if you wanted to
-- Uses underscore prefixed naming (`_Editing - layername`, `_Applied - layername`) to clearly mark utility layers that shouldn't be exported in something like AsepriteWizard
-- Layers are preserved if you want to return and make tweaks at any stage
+## Layer pattern applier
 
-### How to Use
+Replaces one exact colour on a layer with an N×N pattern you draw in the dialog: left-click paints, right-click keeps the original colour. The pattern is aligned to the canvas, not the cel, so it stays put as cels move between frames. **Checker** fills a checkerboard. RGB sprites only.
 
-1. **Select a layer** containing animation frames
-2. **Run the script** via Aseprite's Scripts menu
-3. **Click "Prepare Batch Edit Layer"** - this creates a temporary `_Editing - [layername]` layer with each unique drawing
-4. **Edit your drawings** on the editing layer (you can move them, modify them, etc.)
-5. **Click "Apply Batch Edits"** - changes are applied to a new `_Applied - [layername]` layer
+## Move colour to other layer
 
-**Tip:** Use "Dim Other Layers" for better focus while editing.
+Moves every pixel of a chosen colour from a source layer to a destination layer on every frame, keeping canvas positions. Layers inside groups are listed. RGB sprites only.
 
-### Installation
+## Experimental: skin pipeline
 
-1. Download `batch_edit.lua`
-2. In Aseprite, go to File > Scripts > Open Scripts Folder
-3. Copy the script into the opened folder
-4. Restart Aseprite or use File > Scripts > Rescan Scripts Folder
-5. Run via File > Scripts > batch_edit
+Work in progress on carrying an alternate skin, painted on a few frames, onto a whole moveset. No generative AI; the only learned model is a small classifier trained on the artist's own cels.
 
-### Notes
+![Base knight and four skins, each painted on one pose](docs/images/skin-pipeline-input.png)
+![Those skins carried onto the walk cycle](docs/images/skin-pipeline-walk.gif)
 
-- Works best with simple animations with many reused frames
-- Underscore-prefixed layers (`_Editing`, `_Applied`) are created to prevent them from being exported by other plugins
-- All edits are applied to a new layer, keeping your original artwork intact
-
----
+*Each skin was painted on one pose (top); the walk cycle (bottom) is predicted.*
